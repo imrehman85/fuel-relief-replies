@@ -163,6 +163,11 @@ table.sched thead th{background:var(--surface-2);font-weight:600;color:var(--fg)
 table.sched tbody td:first-child{background:var(--surface);min-width:170px;white-space:normal}
 .sn{font-weight:600;color:var(--fg)}
 td.shift{font-weight:500}
+td.shift:has(.shift-copy){padding:0}
+.shift-copy{font:inherit;color:inherit;background:none;border:0;cursor:pointer;width:100%;text-align:left;padding:9px 11px}
+.shift-copy:hover{text-decoration:underline dotted;text-underline-offset:3px}
+.shift-copy:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:3px}
+.shift-copy.done{font-weight:600}
 td.off-col{color:var(--muted);background:var(--surface)}
 tfoot td{background:var(--surface-2);font-size:12px;color:var(--muted)}
 tfoot td.cv{font-weight:600;font-variant-numeric:tabular-nums}
@@ -350,7 +355,7 @@ table.blsheet td.bl-dupe{background:#f6c9c0;font-weight:700;box-shadow:inset 0 0
         <tfoot id="schedCover"></tfoot>
       </table>
     </div>
-    <p class="sched-note">Cover rows count how many people are on each shift that day.</p>
+    <p class="sched-note">Click any shift to copy its message for that day. Cover rows count how many people are on each shift that day.</p>
   </div>
 
   <div id="view-backlog" hidden>
@@ -852,14 +857,51 @@ function sizeAgentInput(){
 
 /* ---------- shift schedule ---------- */
 const ROSTER = [
-  { n:"Asif",         d:["Morning","Morning","Morning","Morning","Morning","OFF","OFF"],     o:"Sat, Sun" },
-  { n:"Usaid",        d:["OFF","OFF","Evening","Evening","Night","Morning","Morning"],       o:"Mon, Tue" },
-  { n:"Abdur Rahman", d:["Evening","Evening","Night","Night","Night","OFF","OFF"],           o:"Sat, Sun" },
-  { n:"Shahbaz",      d:["Morning","OFF","OFF","Morning","Morning","Morning","Morning"],     o:"Tue, Wed" },
-  { n:"Inam Ullah",   d:["Evening","Night","OFF","OFF","Evening","Night","Evening"],         o:"Wed, Thu" },
-  { n:"Mujtaba",      d:["Night","Morning","Morning","OFF","OFF","Evening","Night"],         o:"Thu, Fri" }
+  { n:"Asif",         p:"0312-5387769", d:["Morning","Morning","Morning","Morning","Morning","OFF","OFF"],     o:"Sat, Sun" },
+  { n:"Talha Javed",  p:"",             d:["Evening","Morning","Morning","OFF","OFF","Evening","Evening"],     o:"Thu, Fri" },
+  { n:"Usaid",        p:"0300-0504250", d:["Evening","Evening","Evening","OFF","OFF","Morning","Morning"],     o:"Thu, Fri" },
+  { n:"Abdur Rahman", p:"0316-5631633", d:["OFF","Evening","Night","Evening","Night","Night","OFF"],           o:"Sun, Mon" },
+  { n:"Shahbaz",      p:"0340-1878782", d:["Morning","OFF","OFF","Morning","Morning","Morning","Morning"],     o:"Tue, Wed" },
+  { n:"Inam Ullah",   p:"0316-1935787", d:["Night","OFF","OFF","Night","Evening","Evening","Evening"],         o:"Tue, Wed" },
+  { n:"Mujtaba",      p:"0300-0801064", d:["Night","Night","Night","OFF","OFF","Night","Night"],               o:"Thu, Fri" }
 ];
 const SHIFT_VAR = { Morning:"m", Evening:"e", Night:"n", OFF:"o" };
+const SHIFT_INFO = {
+  Morning:{ from:"09:00 AM", to:"05:00 PM", at:"MOIT" },
+  Evening:{ from:"05:00 PM", to:"01:00 AM", at:"DaftarKhwan Office" },
+  Night:  { from:"01:00 AM", to:"09:00 AM", at:"DaftarKhwan Office" }
+};
+const PREV_SHIFT = { Morning:"Night", Evening:"Morning", Night:"Evening" };
+
+function shiftMessage(day, shift){
+  const info = SHIFT_INFO[shift], prev = SHIFT_INFO[PREV_SHIFT[shift]];
+  const staff = ROSTER.filter(r => r.d[day] === shift).map(r => "* " + r.n + (r.p ? ": " + r.p : ""));
+  return [
+    "Timings: " + info.from + " to " + info.to,
+    "Sitting/Location: " + info.at,
+    "Shift Staff:",
+    ...staff,
+    "Last Shift Left: " + prev.to + " from " + prev.at
+  ].join("\n");
+}
+
+async function copyShift(btn, day, shift){
+  const text = shiftMessage(day, shift);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;opacity:0";
+    document.body.append(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (_) {}
+    ta.remove();
+  }
+  btn.textContent = "Copied";
+  btn.classList.add("done");
+  setTimeout(() => { btn.textContent = shift; btn.classList.remove("done"); }, 1200);
+}
 
 const schedBody = document.getElementById("schedBody");
 for (const r of ROSTER) {
@@ -867,15 +909,25 @@ for (const r of ROSTER) {
   const who = document.createElement("td");
   const nm = document.createElement("div"); nm.className = "sn"; nm.textContent = r.n; who.append(nm);
   tr.append(who);
-  for (const s of r.d) {
+  r.d.forEach((s, day) => {
     const td = document.createElement("td");
     td.className = "shift";
     const k = SHIFT_VAR[s];
     td.style.background = "var(--sh-" + k + "-bg)";
     td.style.color = "var(--sh-" + k + "-fg)";
-    td.textContent = s;
+    if (s === "OFF") {
+      td.textContent = s;
+    } else {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "shift-copy";
+      b.textContent = s;
+      b.title = "Copy the " + s + " shift message";
+      b.addEventListener("click", () => copyShift(b, day, s));
+      td.append(b);
+    }
     tr.append(td);
-  }
+  });
   const off = document.createElement("td");
   off.className = "off-col";
   off.textContent = r.o;
